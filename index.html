@@ -14,7 +14,7 @@
 <button id="targets" onclick="show('required')">Required stock</button>
 <button onclick="show('restock')">Generate restock list</button>
 </nav>
-<div class="actions"><button id="importExcel">Import Excel</button><input type="file" id="excelFile" accept=".xlsx" hidden></div>
+<div class="actions"><button id="importExcel">Import Excel</button><input type="file" id="excelFile" accept=".xlsx" hidden><button id="copyText">Copy text export</button><button id="exportBackup">Export stock backup</button><button id="importBackup">Import stock backup</button><input type="file" id="backupFile" accept=".json,application/json" hidden></div>
 <dialog id="importPreview" aria-labelledby="importTitle">
 <h2 id="importTitle">Review Excel import</h2>
 <p id="importSummary"></p>
@@ -213,6 +213,12 @@ const starter = [
   },
   {
     "category": "TEQUILA & MEZCAL",
+    "name": "El Jimador Reposado",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "TEQUILA & MEZCAL",
     "name": "Lala Blanco",
     "required": null,
     "current": null
@@ -345,7 +351,13 @@ const starter = [
   },
   {
     "category": "WHISKY & BOURBON",
-    "name": "Monkey Shoulder 1L / 0.7",
+    "name": "Monkey Shoulder 1L",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "WHISKY & BOURBON",
+    "name": "Monkey Shoulder 0.7L",
     "required": null,
     "current": null
   },
@@ -417,6 +429,12 @@ const starter = [
   },
   {
     "category": "LIQUEURS, APERITIFS & VERMOUTH",
+    "name": "Briottet Fig",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "LIQUEURS, APERITIFS & VERMOUTH",
     "name": "Campari",
     "required": null,
     "current": null
@@ -447,13 +465,25 @@ const starter = [
   },
   {
     "category": "LIQUEURS, APERITIFS & VERMOUTH",
+    "name": "Fernet Menta",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "LIQUEURS, APERITIFS & VERMOUTH",
     "name": "Frangelico",
     "required": null,
     "current": null
   },
   {
     "category": "LIQUEURS, APERITIFS & VERMOUTH",
-    "name": "Jägermeister /orange",
+    "name": "Jägermeister",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "LIQUEURS, APERITIFS & VERMOUTH",
+    "name": "Jägermeister Orange",
     "required": null,
     "current": null
   },
@@ -664,6 +694,36 @@ const starter = [
   {
     "category": "NON-ALCOHOLIC DRINKS",
     "name": "Soda",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "NON-ALCOHOLIC DRINKS",
+    "name": "Soda Libre Raspberry",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "NON-ALCOHOLIC DRINKS",
+    "name": "Soda Libre Basil",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "NON-ALCOHOLIC DRINKS",
+    "name": "Fritz Cola",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "NON-ALCOHOLIC DRINKS",
+    "name": "Fritz Orange",
+    "required": null,
+    "current": null
+  },
+  {
+    "category": "NON-ALCOHOLIC DRINKS",
+    "name": "Fritz Lemon",
     "required": null,
     "current": null
   },
@@ -1146,12 +1206,48 @@ const storageKey = 'bairo-invent-manual-v1';
 const byId = id => document.getElementById(id);
 const identity = item => JSON.stringify([item.category.trim().toLowerCase(),item.name.trim().toLowerCase()]);
 const format = n => n == null ? '—' : new Intl.NumberFormat(undefined,{maximumFractionDigits:3}).format(n);
+function mergeCatalog(existing) {
+  // Match renamed legacy products by their full category + product identity.
+  // Their saved quantities are carried to the designated replacement item.
+  const aliases = new Map([
+    [JSON.stringify(['liqueurs, aperitifs & vermouth','jägermeister /orange']), 'Jägermeister'],
+    [JSON.stringify(['whisky & bourbon','monkey shoulder 1l / 0.7']), 'Monkey Shoulder 1L']
+  ]);
+  const result = new Map(starter.map(item => [identity(item),{...item}]));
+  const valid = (Array.isArray(existing) ? existing : []).filter(item =>
+    item && typeof item.name === 'string' && typeof item.category === 'string'
+  );
+  // Process old combined names first, then any already-separated records.
+  valid.sort((a,b) => Number(aliases.has(identity(a))) - Number(aliases.has(identity(b))));
+  for (const source of valid) {
+    const oldKey = identity(source);
+    const renamed = aliases.get(oldKey);
+    const item = {...source, name:renamed || source.name};
+    const key = identity(item);
+    const previous = result.get(key);
+    if (previous) {
+      result.set(key, {
+        ...previous,
+        ...item,
+        // Null/blank legacy values must never erase a quantity already saved.
+        category:previous.category,
+        name:previous.name,
+        required:item.required ?? previous.required ?? null,
+        current:item.current ?? previous.current ?? null
+      });
+    } else {
+      result.set(key,item);
+    }
+  }
+  return [...result.values()];
+}
 let mode = 'current';
 let products = starter;
 try {
   const saved = localStorage.getItem(storageKey);
   if (saved) {
-    products = JSON.parse(saved);
+    products = mergeCatalog(JSON.parse(saved));
+    localStorage.setItem(storageKey,JSON.stringify(products));
   } else {
     const legacy = JSON.parse(localStorage.getItem('bairo-invent-poc-v1') || 'null');
     if (legacy?.source && legacy.source !== 'Sample data' && Array.isArray(legacy.items)) {
@@ -1170,7 +1266,7 @@ try {
         }
         byProduct.set(key,migrated);
       }
-      products = [...byProduct.values()];
+      products = mergeCatalog([...byProduct.values()]);
     }
   }
 } catch (error) {
@@ -1484,6 +1580,81 @@ function showImportPreview(preview,rows) {
   };
   dialog.showModal();
 }
+
+
+function inventoryText() {
+  const sections = [];
+  for (const [category,group] of groupBy(products,item=>item.category)) {
+    sections.push(category);
+    for (const item of group) {
+      sections.push(`${item.name} | Required: ${format(item.required)} | Current: ${format(item.current)}${item.unit ? ' '+item.unit : ''}`);
+    }
+    sections.push('');
+  }
+  return sections.join('\n').trim();
+}
+function downloadFile(filename,content,type) {
+  const blob = new Blob([content],{type});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+byId('copyText').addEventListener('click',async () => {
+  const text = inventoryText();
+  try {
+    await navigator.clipboard.writeText(text);
+    byId('notice').textContent = 'Inventory copied. You can now paste it wherever you need.';
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    byId('notice').textContent = copied ? 'Inventory copied. You can now paste it wherever you need.' : 'Copy was blocked by this browser. Please use the backup export instead.';
+  }
+});
+byId('exportBackup').addEventListener('click',() => {
+  const backup = {format:'bairo-invent-stock-backup',version:1,exportedAt:new Date().toISOString(),products};
+  downloadFile('bairo-invent-stock-backup.json',JSON.stringify(backup,null,2),'application/json');
+  byId('notice').textContent = 'Stock backup downloaded.';
+});
+const backupFile = byId('backupFile');
+byId('importBackup').addEventListener('click',()=>backupFile.click());
+backupFile.addEventListener('change',async () => {
+  const file = backupFile.files[0];
+  backupFile.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 2_000_000) throw new Error('Choose a backup file under 2 MB.');
+    const backup = JSON.parse(await file.text());
+    if (backup.format !== 'bairo-invent-stock-backup' || backup.version !== 1 || !Array.isArray(backup.products)) {
+      throw new Error('This is not a Bairo Invent stock backup.');
+    }
+    for (const item of backup.products) {
+      for (const field of ['required','current']) {
+        if (item[field] != null && (typeof item[field] !== 'number' || !Number.isFinite(item[field]) || item[field] < 0)) {
+          throw new Error('The backup contains an invalid stock quantity.');
+        }
+      }
+    }
+    const restored = mergeCatalog(backup.products);
+    if (!confirm(`Restore stock values from this backup?\n\n${backup.products.length} saved product records will be imported. Current values on this device will be replaced for matching products.`)) return;
+    if (save(restored)) {
+      show(mode);
+      byId('notice').textContent = 'Stock backup restored successfully.';
+    }
+  } catch (error) {
+    byId('notice').textContent = 'Backup import failed. ' + error.message;
+  }
+});
 
 show('current');
 </script>
