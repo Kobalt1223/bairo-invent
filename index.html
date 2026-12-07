@@ -1585,9 +1585,15 @@ function showImportPreview(preview,rows) {
 function inventoryText() {
   const sections = [];
   for (const [category,group] of groupBy(products,item=>item.category)) {
+    const neededItems = group.filter(item =>
+      item.required != null && item.current != null &&
+      Number.isFinite(Number(item.required)) && Number.isFinite(Number(item.current)) &&
+      Number(item.required) > Number(item.current)
+    );
+    if (!neededItems.length) continue;
     sections.push(category);
-    for (const item of group) {
-      sections.push(`${item.name} | Required: ${format(item.required)} | Current: ${format(item.current)}${item.unit ? ' '+item.unit : ''}`);
+    for (const item of neededItems) {
+      sections.push(`${item.name} - ${format(Number(item.required)-Number(item.current))}`);
     }
     sections.push('');
   }
